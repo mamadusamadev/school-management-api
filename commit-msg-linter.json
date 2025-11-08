@@ -1,0 +1,17 @@
+{
+  "types": [
+    "feat",
+    "fix",
+    "docs",
+    "style",
+    "refactor",
+    "test",
+    "chore",
+    "perf",
+    "ci",
+    "build",
+    "revert"
+  ],
+  "min-message-length": 10,
+  "max-message-length": 100
+}
