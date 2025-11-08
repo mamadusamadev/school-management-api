@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: postgres
+    container_name: school_management_postgresql
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: MastecDev
+      POSTGRES_DB: school_managementdb
+    ports:
+      - '5432:5432'
+    volumes:
+      - school-management-data:/var/lib/postgresql
+
+volumes:
+  school-management-data: # ← Corrigido o nome
+    driver: local
+# rodar o comando: docker-compose up --detach
+# para subir o container em segundo plano
+# para parar o container: docker-compose down
+# para acessar o terminal do container: docker exec -it school_management_postgresql bash
+# para acessar o banco de dados via terminal: psql -U postgres -d school_managementdb
+
+# Comandos úteis:
+# docker-compose up -d        - Subir container
+# docker-compose down         - Parar e remover
+# docker-compose down -v      - Parar e remover volumes
+# docker exec -it school_management_postgresql bash
+# psql -U postgres -d school_managementdb

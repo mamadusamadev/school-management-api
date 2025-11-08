@@ -1,0 +1,488 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
+// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
+
+
+
+generator client {
+   provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  SUPER_ADMIN                  // Admin da plataforma
+  DIRETOR                      // Diretor da escola
+  PRESIDENTE_CONSELHO_TECNICO  // Presidente do conselho técnico
+  SECRETARIO                   // Secretário
+  PROFESSOR                    // Professor
+  ALUNO                        // Aluno
+  ENCARREGADO_EDUCACAO        // Encarregado (Fase 2)
+}
+
+enum SchoolType {
+  PUBLIC           // Pública
+  PRIVATE          // Privada
+  COMMUNITY        // Comunitária
+  MADRASSA         // Madrassa
+  SELF_MANAGED     // Auto-gestão
+}
+
+enum Gender {
+  MALE
+  FEMALE
+}
+
+enum StudentStatus {
+  ACTIVE           // Ativo
+  INACTIVE         // Inativo
+  TRANSFERRED      // Transferido
+  GRADUATED        // Graduado
+  DROPPED_OUT      // Desistente
+}
+
+enum EducationLevel {
+  BASIC            // Ensino Básico (1ª a 6ª)
+  SECONDARY        // Ensino Secundário (7ª a 12ª)
+}
+
+enum AttendanceStatus {
+  PRESENT          // Presente
+  ABSENT           // Falta
+  LATE             // Atrasado
+  JUSTIFIED        // Falta justificada
+}
+
+enum GradeType {
+  TEST             // Prova/Teste
+  ASSIGNMENT       // Trabalho
+  EXAM             // Exame
+  PARTICIPATION    // Participação
+  FINAL            // Nota final
+}
+
+enum Term {
+  FIRST            // 1º Trimestre
+  SECOND           // 2º Trimestre
+  THIRD            // 3º Trimestre
+}
+
+enum PaymentStatus {
+  PENDING          // Pendente
+  PAID             // Pago
+  LATE             // Atrasado
+  CANCELLED        // Cancelado
+}
+
+enum DocumentType {
+  ID_CARD          // Bilhete de Identidade
+  BIRTH_CERT       // Certidão de Nascimento
+  PHOTO            // Foto
+  CERTIFICATE      // Certificado
+  TRANSCRIPT       // Histórico
+  OTHER            // Outro
+}
+
+// ============================================
+// MULTI-TENANCY & AUTH
+// ============================================
+
+model School {
+  id                String      @id @default(uuid())
+  name              String
+  code              String      @unique
+  type              SchoolType
+  
+  // Contacto
+  phone             String?
+  email             String?
+  address           String?
+  region            String      // Bissau, Bafatá, Gabú, etc.
+  sector            String?     // Setor/Bairro
+  
+  // Admin
+  director_name     String?
+  inep_code         String?     // Código se houver
+  
+  // Config
+  monthly_fee       Decimal?    @db.Decimal(10, 2) // Mensalidade padrão
+  
+  is_active         Boolean     @default(true)
+  created_at        DateTime    @default(now())
+  updated_at        DateTime    @updatedAt
+  
+  // Relações
+  users             User[]
+  students          Student[]
+  academic_years    AcademicYear[]
+  classes           Class[]
+  subjects          Subject[]
+  payments          Payment[]
+  
+  @@index([code])
+  @@index([is_active])
+}
+
+model User {
+  id                String      @id @default(uuid())
+  email             String      @unique
+  password_hash     String
+  first_name        String
+  last_name         String
+  phone             String?
+  role              UserRole
+  
+  // Multi-tenancy (NULL para SUPER_ADMIN)
+  school_id         String?
+  school            School?     @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  
+  is_active         Boolean     @default(true)
+  must_change_pwd   Boolean     @default(true)
+  last_login_at     DateTime?
+  created_at        DateTime    @default(now())
+  updated_at        DateTime    @updatedAt
+  
+  // Relações
+  teacher_profile   Teacher?
+  student_profile   Student?
+  
+  @@index([school_id, email])
+  @@index([school_id, role])
+  @@index([email])
+}
+
+// ============================================
+// ESTRUTURA ACADÉMICA
+// ============================================
+
+model AcademicYear {
+  id                String      @id @default(uuid())
+  name              String      // "2024/2025"
+  start_date        DateTime    // Setembro
+  end_date          DateTime    // Julho
+  is_current        Boolean     @default(false)
+  
+  school_id         String
+  school            School      @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  
+  created_at        DateTime    @default(now())
+  updated_at        DateTime    @updatedAt
+  
+  // Relações
+  classes           Class[]
+  enrollments       Enrollment[]
+  payments          Payment[]
+  
+  @@unique([school_id, name])
+  @@index([school_id, is_current])
+}
+
+model Subject {
+  id                String      @id @default(uuid())
+  name              String      // Matemática, Português, etc.
+  code              String      // MAT, PORT
+  
+  school_id         String
+  school            School      @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  
+  created_at        DateTime    @default(now())
+  updated_at        DateTime    @updatedAt
+  
+  // Relações
+  class_subjects    ClassSubject[]
+  
+  @@unique([school_id, code])
+  @@index([school_id])
+}
+
+model Class {
+  id                String          @id @default(uuid())
+  name              String          // "6ª Classe A"
+  grade             Int             // 1 a 12
+  section           String?         // A, B, C
+  education_level   EducationLevel
+  
+  school_id         String
+  school            School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  
+  academic_year_id  String
+  academic_year     AcademicYear    @relation(fields: [academic_year_id], references: [id], onDelete: Cascade)
+  
+  capacity          Int?
+  room              String?
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  // Relações
+  enrollments       Enrollment[]
+  class_subjects    ClassSubject[]
+  attendances       Attendance[]
+  
+  @@unique([school_id, academic_year_id, name])
+  @@index([school_id, academic_year_id])
+}
+
+model ClassSubject {
+  id                String      @id @default(uuid())
+  
+  class_id          String
+  class             Class       @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  
+  subject_id        String
+  subject           Subject     @relation(fields: [subject_id], references: [id], onDelete: Cascade)
+  
+  teacher_id        String?
+  teacher           Teacher?    @relation(fields: [teacher_id], references: [id], onDelete: SetNull)
+  
+  workload_hours    Int?        // Carga horária semanal
+  
+  created_at        DateTime    @default(now())
+  updated_at        DateTime    @updatedAt
+  
+  // Relações
+  grades            Grade[]
+  
+  @@unique([class_id, subject_id])
+  @@index([class_id])
+  @@index([teacher_id])
+}
+
+// ============================================
+// PROFESSORES
+// ============================================
+
+model Teacher {
+  id                String          @id @default(uuid())
+  
+  user_id           String          @unique
+  user              User            @relation(fields: [user_id], references: [id], onDelete: Cascade)
+  
+  employee_code     String?
+  specialization    String?
+  hire_date         DateTime?
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  // Relações
+  class_subjects    ClassSubject[]
+  
+  @@index([user_id])
+}
+
+// ============================================
+// ALUNOS
+// ============================================
+
+model Student {
+  id                String          @id @default(uuid())
+  
+  // Dados pessoais
+  first_name        String
+  last_name         String
+  date_of_birth     DateTime
+  gender            Gender
+  birth_place       String?
+  
+  // Documentos
+  student_code      String          // Código único na escola
+  id_card_number    String?
+  
+  // Contacto
+  address           String?
+  neighborhood      String?
+  phone             String?
+  
+  // Encarregado de educação
+  parent_name       String
+  parent_phone      String
+  parent_id_card    String?
+  parent_relation   String?         // Pai, Mãe, Tio...
+  
+  status            StudentStatus   @default(ACTIVE)
+  
+  school_id         String
+  school            School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  
+  // Dados médicos
+  health_info       String?
+  
+  photo_url         String?
+  
+  // Login de aluno (opcional)
+  user_id           String?         @unique
+  user              User?           @relation(fields: [user_id], references: [id], onDelete: SetNull)
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  // Relações
+  enrollments       Enrollment[]
+  attendances       Attendance[]
+  grades            Grade[]
+  documents         Document[]
+  payments          Payment[]
+  
+  @@unique([school_id, student_code])
+  @@index([school_id, status])
+  @@index([school_id, first_name, last_name])
+}
+
+// ============================================
+// MATRÍCULAS
+// ============================================
+
+model Enrollment {
+  id                String          @id @default(uuid())
+  
+  student_id        String
+  student           Student         @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  
+  class_id          String
+  class             Class           @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  
+  academic_year_id  String
+  academic_year     AcademicYear    @relation(fields: [academic_year_id], references: [id], onDelete: Cascade)
+  
+  enrollment_date   DateTime        @default(now())
+  enrollment_number String          // Número único
+  
+  is_active         Boolean         @default(true)
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  @@unique([student_id, academic_year_id])
+  @@index([class_id])
+  @@index([academic_year_id])
+  @@index([student_id])
+}
+
+// ============================================
+// FREQUÊNCIA
+// ============================================
+
+model Attendance {
+  id                String            @id @default(uuid())
+  
+  student_id        String
+  student           Student           @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  
+  class_id          String
+  class             Class             @relation(fields: [class_id], references: [id], onDelete: Cascade)
+  
+  date              DateTime          @db.Date
+  status            AttendanceStatus
+  notes             String?
+  
+  recorded_by       String            // user_id
+  
+  created_at        DateTime          @default(now())
+  updated_at        DateTime          @updatedAt
+  
+  @@unique([student_id, class_id, date])
+  @@index([class_id, date])
+  @@index([student_id])
+}
+
+// ============================================
+// NOTAS
+// ============================================
+
+model Grade {
+  id                String          @id @default(uuid())
+  
+  student_id        String
+  student           Student         @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  
+  class_subject_id  String
+  class_subject     ClassSubject    @relation(fields: [class_subject_id], references: [id], onDelete: Cascade)
+  
+  grade_type        GradeType
+  term              Term
+  
+  score             Decimal         @db.Decimal(5, 2) // 0-20
+  max_score         Decimal         @db.Decimal(5, 2) @default(20)
+  weight            Decimal?        @db.Decimal(3, 2)
+  
+  evaluation_date   DateTime        @db.Date
+  notes             String?
+  
+  recorded_by       String          // user_id
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  @@index([student_id, class_subject_id])
+  @@index([class_subject_id, term])
+}
+
+// ============================================
+// DOCUMENTOS
+// ============================================
+
+model Document {
+  id                String          @id @default(uuid())
+  
+  student_id        String
+  student           Student         @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  
+  type              DocumentType
+  file_name         String
+  file_url          String
+  file_size         Int?            // bytes
+  
+  uploaded_by       String          // user_id
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  @@index([student_id])
+}
+
+// ============================================
+// FINANCEIRO
+// ============================================
+
+model Payment {
+  id                String          @id @default(uuid())
+  
+  student_id        String
+  student           Student         @relation(fields: [student_id], references: [id], onDelete: Cascade)
+  
+  school_id         String
+  school            School          @relation(fields: [school_id], references: [id], onDelete: Cascade)
+  
+  academic_year_id  String
+  academic_year     AcademicYear    @relation(fields: [academic_year_id], references: [id], onDelete: Cascade)
+  
+  amount            Decimal         @db.Decimal(10, 2)
+  payment_date      DateTime        @db.Date
+  due_date          DateTime        @db.Date
+  status            PaymentStatus   @default(PENDING)
+  
+  reference_month   Int?            // 1-12 (para mensalidades)
+  description       String          // "Mensalidade Setembro", "Taxa de Matrícula"
+  
+  notes             String?
+  
+  recorded_by       String          // user_id
+  
+  created_at        DateTime        @default(now())
+  updated_at        DateTime        @updatedAt
+  
+  @@index([student_id, academic_year_id])
+  @@index([school_id, status])
+  @@index([due_date])
+}
